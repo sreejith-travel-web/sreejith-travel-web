@@ -1,6 +1,6 @@
 <!-- ~/app/components/HomeTestimonials.vue -->
 <script setup lang="ts">
-import { ref, computed, reactive, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, reactive, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import CtaButton from '~/components/CtaButton.vue'
 
 export interface LegacyTestimonialCategory {
@@ -17,10 +17,14 @@ export interface TestimonialItem {
   designation: string
   quote: string
   avatar: string
+  avatarWidth?: number
+  avatarHeight?: number
   image: string
+  imageWidth?: number
+  imageHeight?: number
   alt: string
-  ctaLabel: string
-  ctaUrl: string
+  ctaLabel?: string
+  ctaUrl?: string
 }
 
 export interface HomeTestimonialsConfig {
@@ -37,15 +41,24 @@ export interface HomeTestimonialsConfig {
   }
 }
 
-// Centralized slider tempo & drag physics constants (continuous stream, no hover pause)
+interface ResolvedCtaLink {
+  to: string
+  isExternal: boolean
+}
+
 const SLIDER_PHYSICS = {
   baseSpeedPxPerFrame: 0.78,
   inertiaFriction: 0.94,
   maxThrowVelocity: 22,
   dragThresholdPx: 6,
   wheelResumeDelayMs: 260,
-  defaultDarkHex: '#2C4C63'
+  defaultDarkHex: '#2C4C63',
+  minSetItems: 4
 } as const
+
+const INTERNAL_HOSTS = new Set(['sreejith.travel', 'www.sreejith.travel'])
+const FALLBACK_BG_IMAGE = '/images/fallbacks/culture.webp'
+const FALLBACK_AVATAR_IMAGE = '/images/testimonials/avatar.webp'
 
 const props = defineProps<{
   data: HomeTestimonialsConfig
@@ -60,7 +73,6 @@ let intersectionObserver: IntersectionObserver | null = null
 let resizeObserver: ResizeObserver | null = null
 let wheelTimeout: ReturnType<typeof setTimeout> | null = null
 
-// Explicitly typed physics state
 let isPressing = false
 let isDragging = false
 let didDragExceedThreshold = false
@@ -73,11 +85,25 @@ let velocity: number = SLIDER_PHYSICS.baseSpeedPxPerFrame
 let singleSetWidth = 0
 let isVisible = false
 
-const displayItems = computed<TestimonialItem[]>(() => [
-  ...props.data.items,
-  ...props.data.items,
-  ...props.data.items
-])
+const baseSetItems = computed<TestimonialItem[]>(() => {
+  const source = props.data.items || []
+  if (!source.length) return []
+  const repeatFactor = Math.max(1, Math.ceil(SLIDER_PHYSICS.minSetItems / source.length))
+  const expanded: TestimonialItem[] = []
+  for (let r = 0; r < repeatFactor; r++) {
+    expanded.push(...source)
+  }
+  return expanded
+})
+
+const displayItems = computed<TestimonialItem[]>(() => {
+  if (!baseSetItems.value.length) return []
+  return [
+    ...baseSetItems.value,
+    ...baseSetItems.value,
+    ...baseSetItems.value
+  ]
+})
 
 const resolveCategoryLabel = (item: TestimonialItem): string => {
   if (item.category?.trim()) return item.category.trim()
@@ -97,7 +123,49 @@ const resolveCardHex = (item: TestimonialItem): string => {
   return SLIDER_PHYSICS.defaultDarkHex
 }
 
-// Optional automatic dark-#hex extraction when `categoryColor` is omitted or 'auto'
+const resolveCtaLink = (rawUrl?: string): ResolvedCtaLink | null => {
+  const trimmed = rawUrl?.trim()
+  if (!trimmed) return null
+
+  if (trimmed.startsWith('/') || trimmed.startsWith('#')) {
+    return { to: trimmed, isExternal: false }
+  }
+
+  const withProtocol = /^[a-z][a-z0-9+.-]*:/i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`
+
+  try {
+    const parsed = new URL(withProtocol)
+    if (INTERNAL_HOSTS.has(parsed.hostname.toLowerCase())) {
+      const internalPath = `${parsed.pathname || '/'}${parsed.search}${parsed.hash}`
+      return { to: internalPath, isExternal: false }
+    }
+    return { to: parsed.toString(), isExternal: true }
+  } catch {
+    return { to: trimmed, isExternal: true }
+  }
+}
+
+const getCardCta = (item: TestimonialItem): ResolvedCtaLink | null => {
+  if (!item.ctaLabel?.trim()) return null
+  return resolveCtaLink(item.ctaUrl)
+}
+
+const onBgImageError = (e: Event) => {
+  const img = e.target as HTMLImageElement | null
+  if (img && !img.src.endsWith(FALLBACK_BG_IMAGE)) {
+    img.src = FALLBACK_BG_IMAGE
+  }
+}
+
+const onAvatarError = (e: Event) => {
+  const img = e.target as HTMLImageElement | null
+  if (img && !img.src.endsWith(FALLBACK_AVATAR_IMAGE)) {
+    img.src = FALLBACK_AVATAR_IMAGE
+  }
+}
+
 const onBgImageLoad = (e: Event, item: TestimonialItem) => {
   const explicit = item.categoryColor?.trim()
   if ((explicit && explicit !== 'auto') || sampledImageHex[item.image]) return
@@ -146,7 +214,7 @@ const onBgImageLoad = (e: Event, item: TestimonialItem) => {
       sampledImageHex[item.image] = `#${toHex(r)}${toHex(g)}${toHex(b)}`
     }
   } catch {
-    // Ignore cross-origin canvas taint if external URLs are ever used
+    // Cross-origin URLs use pre-extracted categoryColor from Concierge Studio
   }
 }
 
@@ -163,7 +231,7 @@ const checkInfiniteWrap = () => {
 
 const scrollStep = (now: number) => {
   const el = scrollContainer.value
-  if (!el || !isVisible) {
+  if (!el || !isVisible || !displayItems.value.length) {
     animationFrameId = null
     return
   }
@@ -189,7 +257,7 @@ const scrollStep = (now: number) => {
 }
 
 const ensureLoopRunning = () => {
-  if (isVisible && animationFrameId === null) {
+  if (isVisible && displayItems.value.length > 0 && animationFrameId === null) {
     prevFrameTime = 0
     animationFrameId = requestAnimationFrame(scrollStep)
   }
@@ -292,12 +360,24 @@ const measureTrack = () => {
     singleSetWidth = nextSetWidth
     if (wasUninitialized) {
       el.scrollLeft = singleSetWidth
+    } else {
+      checkInfiniteWrap()
     }
   }
 }
 
-onMounted(() => {
+watch(
+  () => props.data.items,
+  () => {
+    nextTick(() => {
+      measureTrack()
+      ensureLoopRunning()
+    })
+  },
+  { deep: true }
+)
 
+onMounted(() => {
   requestAnimationFrame(() => {
     const el = scrollContainer.value
     if (!el) return
@@ -339,6 +419,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section
+    v-if="data.items && data.items.length > 0"
     data-theme="light"
     class="text-primary-light overflow-x-clip section-wrapper max-sm:px-0"
   >
@@ -401,26 +482,28 @@ onBeforeUnmount(() => {
             <article
               v-for="(item, idx) in displayItems"
               :key="`testi-${item.id}-${idx}`"
+              :aria-hidden="idx >= baseSetItems.length || undefined"
               class="group testimonial-silk-card relative isolate shrink-0 w-[86vw] max-w-106 sm:w-132 sm:max-w-none md:w-152 lg:w-166 min-h-72 xs:min-h-76 sm:min-h-82 md:min-h-86 rounded-2xl overflow-hidden grid grid-rows-[auto_1fr_auto] p-5 xs:p-6 sm:p-7 md:p-9 select-none transition-shadow duration-500 ease-editorial"
               :style="{ '--card-hex': resolveCardHex(item) }"
             >
-              <!-- Layer A: Vivid Full-Color Right-Revealed Travel Photograph -->
+              <!-- Layer A: Vivid Full-Color 3:2 Background Photograph -->
               <div class="pointer-events-none select-none absolute inset-0 z-0 overflow-hidden rounded-2xl">
                 <img
-                  :src="item.image"
+                  :src="item.image || FALLBACK_BG_IMAGE"
                   :alt="item.alt || `${item.name} journey highlight`"
-                  width="1200"
-                  height="800"
+                  :width="item.imageWidth || 1200"
+                  :height="item.imageHeight || 800"
                   loading="lazy"
                   decoding="async"
                   fetchpriority="low"
                   draggable="false"
-                  class="w-full h-full object-cover object-center transition-transform duration-1000 ease-editorial group-hover:scale-104"
+                  class="w-full h-full aspect-3/2 object-cover object-center transition-transform duration-1000 ease-editorial group-hover:scale-104"
                   @load="(e) => onBgImageLoad(e, item)"
+                  @error="onBgImageError"
                 />
               </div>
 
-              <!-- Layer B: Asymmetric Sunlit Silk Mask (Tinted with Item #Hex) -->
+              <!-- Layer B: Asymmetric Sunlit Silk Mask (Tinted with Auto #Hex) -->
               <div aria-hidden="true" class="testimonial-silk-veil pointer-events-none absolute inset-0 z-1" />
 
               <!-- Row 1 (Grid auto): Top-Left Solid Dark #Hex Category Tag -->
@@ -450,22 +533,26 @@ onBeforeUnmount(() => {
                 </blockquote>
               </div>
 
-              <!-- Row 3 (Grid auto): Single-Row Author & Solid #Hex rounded-sm CTA -->
-              <div class="testimonial-card-footer relative z-10 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 xs:gap-3 sm:gap-4 pt-4 sm:pt-5 border-t">
-                <!-- Avatar -->
+              <!-- Row 3 (Grid auto): Author + Optional Auto-Routed CTA -->
+              <div
+                class="testimonial-card-footer relative z-10 grid items-center gap-2.5 xs:gap-3 sm:gap-4 pt-4 sm:pt-5 border-t"
+                :class="getCardCta(item) ? 'grid-cols-[auto_minmax(0,1fr)_auto]' : 'grid-cols-[auto_minmax(0,1fr)]'"
+              >
+                <!-- 1:1 Locked Square Avatar -->
                 <div
-                  class="w-10 h-10 xs:w-11 xs:h-11 md:w-13 md:h-13 rounded-full overflow-hidden border bg-surface-light p-0.5 shadow-2xs shrink-0"
+                  class="w-10 h-10 xs:w-11 xs:h-11 md:w-13 md:h-13 aspect-square rounded-full overflow-hidden border bg-surface-light p-0.5 shadow-2xs shrink-0"
                   style="border-color: color-mix(in srgb, var(--card-hex) 55%, #ffffff);"
                 >
                   <img
-                    :src="item.avatar"
+                    :src="item.avatar || FALLBACK_AVATAR_IMAGE"
                     :alt="`Portrait of ${item.name}`"
-                    width="144"
-                    height="144"
+                    :width="item.avatarWidth || 256"
+                    :height="item.avatarHeight || 256"
                     loading="lazy"
                     decoding="async"
                     draggable="false"
-                    class="w-full h-full object-cover rounded-full pointer-events-none select-none"
+                    class="w-full h-full aspect-square object-cover rounded-full pointer-events-none select-none"
+                    @error="onAvatarError"
                   />
                 </div>
 
@@ -479,9 +566,14 @@ onBeforeUnmount(() => {
                   </span>
                 </div>
 
-                <!-- Original rounded-sm Solid Dark #Hex Action Button -->
+                <!-- Optional Action Button (Auto Internal NuxtLink vs External _blank) -->
                 <NuxtLink
-                  :to="item.ctaUrl"
+                  v-if="getCardCta(item)"
+                  :to="getCardCta(item)!.to"
+                  :external="getCardCta(item)!.isExternal || undefined"
+                  :target="getCardCta(item)!.isExternal ? '_blank' : undefined"
+                  :rel="getCardCta(item)!.isExternal ? 'noopener noreferrer' : undefined"
+                  :tabindex="idx < baseSetItems.length ? 0 : -1"
                   draggable="false"
                   class="group/btn shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-dark-gold rounded-sm"
                   @click="onCardCtaClick"

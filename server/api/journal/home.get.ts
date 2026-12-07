@@ -1,6 +1,6 @@
 // ~~/server/api/journal/home.get.ts
 import { defineEventHandler, getQuery } from 'h3'
-import { getJournalDatabase, type JournalMeta } from '~~/server/utils/journalData'
+import { fetchJournalIndexFromWp, type JournalMeta } from '~~/server/utils/journalData'
 
 export interface HomeFeaturedJournalResponse {
   featured: JournalMeta | null
@@ -14,42 +14,62 @@ const cleanSlug = (raw: string): string =>
     .replace(/^\/+|\/+$/g, '')
     .toLowerCase()
 
-export default defineEventHandler((event): HomeFeaturedJournalResponse => {
-  const db = getJournalDatabase()
+export default defineEventHandler(async (event): Promise<HomeFeaturedJournalResponse> => {
+  const indexList = await fetchJournalIndexFromWp()
+  if (indexList.length === 0) {
+    return { featured: null, listing: [] }
+  }
+
   const query = getQuery(event)
+  const rawFeaturedQuery =
+    typeof query.featuredSlug === 'string' ? cleanSlug(query.featuredSlug) : ''
 
-  const hasExplicitConfig =
-    query.featuredSlug !== undefined || query.listingSlugs !== undefined
-
-  if (hasExplicitConfig) {
-    const rawFeatured = typeof query.featuredSlug === 'string' ? cleanSlug(query.featuredSlug) : ''
-    const featured = rawFeatured
-      ? db.find((entry) => entry.meta.slug.toLowerCase() === rawFeatured)?.meta ?? null
-      : null
-
-    const rawListingParam = query.listingSlugs
-    const rawSlugsList = Array.isArray(rawListingParam)
+  const rawListingParam = query.listingSlugs
+  const queryListingSlugs = (
+    Array.isArray(rawListingParam)
       ? rawListingParam.flatMap((s) => String(s).split(','))
       : typeof rawListingParam === 'string'
         ? rawListingParam.split(',')
         : []
+  )
+    .map(cleanSlug)
+    .filter(Boolean)
 
-    const uniqueListingSlugs = [...new Set(rawSlugsList.map(cleanSlug).filter(Boolean))].slice(0, 3)
+  // 1. Resolve Top Featured Card: Query Slug -> Studio Pin ('featured') -> First featured: true -> Newest
+  const featured: JournalMeta | null =
+    (rawFeaturedQuery
+      ? indexList.find((m) => m.slug.toLowerCase() === rawFeaturedQuery)
+      : undefined) ||
+    indexList.find((m) => m.homePlacement === 'featured') ||
+    indexList.find((m) => m.featured) ||
+    indexList[0] ||
+    null
 
-    const listing: JournalMeta[] = uniqueListingSlugs
-      .map((slug) => db.find((entry) => entry.meta.slug.toLowerCase() === slug)?.meta)
-      .filter((item): item is JournalMeta => Boolean(item))
-      .slice(0, 3)
+  const remainingPool = indexList.filter((m) => m.slug !== featured?.slug)
 
-    return {
-      featured,
-      listing
+  // 2. Resolve 3-Card Row: Query Slugs -> Studio Pins ('listing') -> Backfill Newest Remaining
+  const selectedListing: JournalMeta[] = []
+  const pushUnique = (item?: JournalMeta) => {
+    if (!item || selectedListing.length >= 3) return
+    if (!selectedListing.some((existing) => existing.slug === item.slug)) {
+      selectedListing.push(item)
     }
   }
 
-  // Fallback if endpoint is hit directly without query parameters
+  for (const qSlug of queryListingSlugs) {
+    pushUnique(remainingPool.find((m) => m.slug.toLowerCase() === qSlug))
+  }
+
+  for (const pinned of remainingPool.filter((m) => m.homePlacement === 'listing')) {
+    pushUnique(pinned)
+  }
+
+  for (const fallbackItem of remainingPool) {
+    pushUnique(fallbackItem)
+  }
+
   return {
-    featured: db[0]?.meta ?? null,
-    listing: db.slice(1, 4).map((entry) => entry.meta)
+    featured,
+    listing: selectedListing.slice(0, 3)
   }
 })

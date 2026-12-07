@@ -20,8 +20,12 @@ export interface CommunityMemberItem {
   location: string
   desc: string
   img: string
+  imgWidth?: number
+  imgHeight?: number
   alt?: string
   coverImg?: string
+  coverWidth?: number
+  coverHeight?: number
   coverAlt?: string
   tint?: CommunityCapsuleTint | (string & {})
 }
@@ -759,6 +763,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section
+    v-if="data.members && data.members.length > 0"
     ref="sectionRef"
     data-theme="light"
     aria-label="Local Community Custodians"
@@ -891,17 +896,17 @@ onBeforeUnmount(() => {
             @click="handleMedallionClick(item.globalIndex, item.renderKey)"
           >
             <!-- Concentric Layer 1: Circular Portrait (DevTools-Clean 160x160 + aspect-square) -->
-            <span class="community-medallion-avatar">
+            <span class="community-medallion-avatar aspect-square">
               <img
-                :src="item.member.img"
-                :alt="item.member.alt || item.member.name"
-                width="160"
-                height="160"
+                :src="item.member.img || fallbackImgSrc"
+                :alt="item.member.alt || `${item.member.name}, ${item.member.role} from ${item.member.location}`"
+                :width="item.member.imgWidth || 400"
+                :height="item.member.imgHeight || 400"
                 loading="lazy"
                 decoding="async"
                 fetchpriority="low"
                 draggable="false"
-                class="pointer-events-none block w-full h-auto aspect-square object-cover transition-transform duration-500 ease-editorial group-hover:scale-107 group-active:scale-104"
+                class="pointer-events-none block w-full h-full aspect-square object-cover transition-transform duration-500 ease-editorial group-hover:scale-107 group-active:scale-104"
                 @error="onAvatarError"
               />
             </span>
@@ -993,13 +998,13 @@ onBeforeUnmount(() => {
               mode="out-in"
             >
               <div :key="activeCustodian.id" class="w-full flex flex-col">
-                <!-- Top Atmospheric Cover Image + Delicate Inset Frame Border -->
-                <div class="community-modal-cover">
+                <!-- Top Atmospheric Cover Image -->
+                <div class="community-modal-cover aspect-16/10">
                   <img
                     :src="resolveCoverImg(activeCustodian)"
                     :alt="activeCustodian.coverAlt || `${activeCustodian.name} — ${activeCustodian.location}`"
-                    width="640"
-                    height="400"
+                    :width="activeCustodian.coverWidth || 800"
+                    :height="activeCustodian.coverHeight || 500"
                     decoding="async"
                     draggable="false"
                     class="pointer-events-none block w-full h-full aspect-16/10 object-cover"
@@ -1013,16 +1018,16 @@ onBeforeUnmount(() => {
                 </div>
 
                 <!-- Straddling Enlarged Circular Portrait -->
-                <div class="community-modal-avatar-shell">
-                  <div class="w-full h-full rounded-full overflow-hidden bg-surface-frosted">
+                <div class="community-modal-avatar-shell aspect-square">
+                  <div class="w-full h-full aspect-square rounded-full overflow-hidden bg-surface-frosted">
                     <img
-                      :src="activeCustodian.img"
+                      :src="activeCustodian.img || fallbackImgSrc"
                       :alt="activeCustodian.alt || activeCustodian.name"
-                      width="224"
-                      height="224"
+                      :width="activeCustodian.imgWidth || 400"
+                      :height="activeCustodian.imgHeight || 400"
                       decoding="async"
                       draggable="false"
-                      class="pointer-events-none block w-full h-auto aspect-square object-cover"
+                      class="pointer-events-none block w-full h-full aspect-square object-cover"
                       @error="onAvatarError"
                     />
                   </div>

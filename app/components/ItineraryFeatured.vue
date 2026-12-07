@@ -78,7 +78,13 @@ const nextSlide = () => {
               <div class="flex items-center gap-2.5 mb-2">
                 <div class="w-5 h-0.5 bg-dark-gold/70 rounded-full" />
                 <span class="card-eyebrow text-dark-gold font-semibold mb-0">
-                  {{ item.type === 'signature' ? 'SIGNATURE JOURNEY' : 'COLLABORATED JOURNEY' }}
+                  {{
+                    item.type === 'signature'
+                      ? 'SIGNATURE JOURNEY'
+                      : item.type === 'collaborated'
+                        ? 'COLLABORATED JOURNEY'
+                        : 'ESSENTIAL JOURNEY'
+                  }}
                 </span>
                 <div class="w-5 h-0.5 bg-dark-gold/70 rounded-full" />
               </div>

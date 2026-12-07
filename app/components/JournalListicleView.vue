@@ -27,11 +27,11 @@ forceTransparent.value = false
 const listicleData = computed(() => props.record.listicle)
 
 const coverImage = computed(
-  () => listicleData.value?.cover?.image || props.record.meta.image
+  () => listicleData.value?.cover?.image?.trim() || props.record.meta.image
 )
 const coverAlt = computed(
   () =>
-    listicleData.value?.cover?.alt ||
+    listicleData.value?.cover?.alt?.trim() ||
     props.record.meta.alt ||
     stripJournalHtml(props.record.meta.title)
 )
@@ -45,6 +45,31 @@ const coverEyebrow = computed(() => {
 })
 const coverTitle = computed(
   () => listicleData.value?.cover?.title?.trim() || props.record.meta.title
+)
+
+// Landscape-first Social OG Computeds (3:2 meta.image -> 2:3 coverImage fallback)
+const hasLandscapeOg = computed(() => Boolean(props.record.meta.image?.trim()))
+
+const socialOgImage = computed(() =>
+  hasLandscapeOg.value ? props.record.meta.image.trim() : coverImage.value
+)
+
+const socialOgAlt = computed(() =>
+  hasLandscapeOg.value
+    ? props.record.meta.alt?.trim() || stripJournalHtml(props.record.meta.title)
+    : coverAlt.value
+)
+
+const socialOgWidth = computed(() =>
+  hasLandscapeOg.value
+    ? props.record.meta.imageWidth || 1200
+    : listicleData.value?.cover?.imageWidth || 800
+)
+
+const socialOgHeight = computed(() =>
+  hasLandscapeOg.value
+    ? props.record.meta.imageHeight || 800
+    : listicleData.value?.cover?.imageHeight || 1200
 )
 
 const slides = computed<JournalListicleSlide[]>(
@@ -91,15 +116,15 @@ const normalizedTags = computed<string[]>(() =>
 const formatSlideNumber = (num: number): string =>
   String(num).padStart(2, '0')
 
-// 3. LCP Preload + Full Article Schema + Cover OG Meta
+// 3. LCP Preload (2:3 Vertical Stage) + Landscape-First Social OG Meta
 useTravelSeo(() => ({
   pageTitle: `${stripJournalHtml(props.record.meta.title)} | Journal`,
   pageDesc: props.record.meta.excerpt,
   canonicalPath: `/journal/${props.record.meta.slug}`,
-  ogImage: coverImage.value,
-  ogImageAlt: coverAlt.value,
-  ogImageWidth: 600,
-  ogImageHeight: 900,
+  ogImage: socialOgImage.value,
+  ogImageAlt: socialOgAlt.value,
+  ogImageWidth: socialOgWidth.value,
+  ogImageHeight: socialOgHeight.value,
   preloadImage: coverImage.value,
   pageType: 'article',
   breadcrumbName: props.record.meta.title,

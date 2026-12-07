@@ -1,9 +1,14 @@
 // ~~/server/utils/itinerariesData.ts
-import fs from 'node:fs'
-import path from 'node:path'
+import { fetchWpJsonFeed } from './wpPublicCms'
 
 export type ItineraryType = 'signature' | 'collaborated' | 'essential'
-export type ItineraryCategoryId = 'nature' | 'culture' | 'stays' | 'offbeat' | 'wellness' | 'bespoke'
+export type ItineraryCategoryId =
+  | 'nature'
+  | 'culture'
+  | 'stays'
+  | 'offbeat'
+  | 'wellness'
+  | 'bespoke'
 
 export interface FeaturedHighlight {
   icon: 'boat' | 'village' | 'temple' | 'wellness'
@@ -29,10 +34,19 @@ export interface ItineraryMeta {
   tags: [string, string, string]
   intro: string
   image: string
+  imageWidth?: number
+  imageHeight?: number
   alt: string
   collaborator?: CollaboratorInfo
   featuredDescription?: string
-  highlights?: [FeaturedHighlight, FeaturedHighlight, FeaturedHighlight, FeaturedHighlight]
+  highlights?: [
+    FeaturedHighlight,
+    FeaturedHighlight,
+    FeaturedHighlight,
+    FeaturedHighlight
+  ]
+  publishDate?: string
+  wpPageId?: number
 }
 
 export interface ItinerarySeoConfig {
@@ -47,6 +61,8 @@ export interface ItinerarySeoConfig {
 export interface ItineraryHeaderSpec {
   breadcrumbs?: Array<{ label: string; to?: string }>
   coverImage: string
+  coverWidth?: number
+  coverHeight?: number
   coverAlt: string
   eyebrow: string
   title: string
@@ -80,6 +96,8 @@ export interface ItinerarySummaryBlockSpec {
   title?: string
   paragraphs?: string[]
   image?: string
+  imageWidth?: number
+  imageHeight?: number
   imageAlt?: string
   imageAspectRatio?: string
   caption?: string
@@ -96,7 +114,13 @@ export interface ItineraryProgressionItemSpec {
   listItems?: string[]
   imageOrientation?: 'portrait' | 'landscape' | 'square'
   imageLayout?: 'side-by-side' | 'block'
-  images?: Array<{ src: string; alt: string; caption?: string }>
+  images?: Array<{
+    src: string
+    alt: string
+    caption?: string
+    width?: number
+    height?: number
+  }>
 }
 
 export interface ItineraryProgressionBlockSpec {
@@ -112,6 +136,8 @@ export interface ItineraryChecklistBlockSpec {
   title: string
   items: string[]
   image?: string
+  imageWidth?: number
+  imageHeight?: number
   imageAlt?: string
   imageAspectRatio?: string
 }
@@ -213,9 +239,7 @@ export interface ItineraryHorizontalSliderBlockSpec {
   eyebrow?: string
   title?: string
   paragraph?: string
-  /** Desktop height in px (default 400 -> 350 tablet -> 300 mobile) */
   sliderHeight?: number
-  /** Rounds individual images inside the track when true */
   innerRounding?: boolean
   images: Array<string | ItineraryMasonryImageSpec>
   caption?: string
@@ -246,7 +270,7 @@ export interface ItinerarySectionGroup {
 
 export interface ItineraryFullRecord {
   meta: ItineraryMeta
-  relatedSlugs: [string, string, string]
+  relatedSlugs?: string[]
   seo: ItinerarySeoConfig
   header: ItineraryHeaderSpec
   sidebar: ItinerarySidebarSpec
@@ -258,53 +282,56 @@ export interface ItinerarySinglePayload extends ItineraryFullRecord {
   relatedItems: ItineraryMeta[]
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'server/data/itineraries')
-
-const TIER_RANK: Record<ItineraryType, number> = {
+const TIER_RANK: Record<string, number> = {
   signature: 1,
   collaborated: 2,
   essential: 3
 }
 
-const extractIdNumber = (id: string): number => {
-  const num = Number.parseInt(id.replace(/[^0-9]/g, ''), 10)
+const extractIdNumber = (id?: string): number => {
+  const num = Number.parseInt(String(id || '').replace(/[^0-9]/g, ''), 10)
   return Number.isNaN(num) ? 999 : num
 }
 
-function loadItinerariesFromDisk(): ItineraryFullRecord[] {
-  if (!fs.existsSync(DATA_DIR)) return []
-
-  const files: string[] = fs
-    .readdirSync(DATA_DIR)
-    .filter((file: string) => file.endsWith('.json'))
-  const records: ItineraryFullRecord[] = []
-
-  for (const file of files) {
-    try {
-      const raw = fs.readFileSync(path.join(DATA_DIR, file), 'utf-8')
-      const parsed = JSON.parse(raw) as ItineraryFullRecord
-      if (parsed?.meta?.slug) {
-        records.push(parsed)
-      }
-        } catch (err) {
-      console.error(`[itinerariesData] Failed to parse ${file}:`, err)
-    }
-  }
-
-  // Sort by Tier (signature -> collaborated -> essential) then numeric ID (sig-1 -> sig-15)
-  return records.sort((a, b) => {
-    const tierDiff = (TIER_RANK[a.meta.type] || 99) - (TIER_RANK[b.meta.type] || 99)
+export const sortItineraryMetaList = <T extends Partial<ItineraryMeta>>(
+  items: T[]
+): T[] =>
+  [...items].sort((a, b) => {
+    const tierDiff =
+      (TIER_RANK[String(a.type || '')] || 99) -
+      (TIER_RANK[String(b.type || '')] || 99)
     if (tierDiff !== 0) return tierDiff
-    return extractIdNumber(a.meta.id) - extractIdNumber(b.meta.id)
+    return extractIdNumber(a.id) - extractIdNumber(b.id)
   })
+
+export const getWpItineraryPostSlug = (slug: string): string =>
+  `itinerary-post-${slug.trim().toLowerCase()}`
+
+export async function fetchItinerariesIndexFromWp(): Promise<ItineraryMeta[]> {
+  const items = await fetchWpJsonFeed<ItineraryMeta[]>('itineraries-index', [])
+  if (!Array.isArray(items)) return []
+
+  const valid = items.filter((entry) => Boolean(entry?.slug && entry?.title))
+  return sortItineraryMetaList(valid)
 }
 
-export const ITINERARIES_DATABASE: ItineraryFullRecord[] = loadItinerariesFromDisk()
+export async function fetchItineraryRecordFromWp(
+  slug: string
+): Promise<ItineraryFullRecord | null> {
+  const cleanSlug = slug.trim().toLowerCase()
+  if (!cleanSlug) return null
 
-/** Reads fresh from disk in dev mode so JSON edits appear immediately on refresh */
-export function getItinerariesDatabase(): ItineraryFullRecord[] {
-  if (import.meta.dev) {
-    return loadItinerariesFromDisk()
+  const record = await fetchWpJsonFeed<ItineraryFullRecord | null>(
+    getWpItineraryPostSlug(cleanSlug),
+    null
+  )
+
+  if (!record || typeof record !== 'object' || !record.meta?.slug) {
+    return null
   }
-  return ITINERARIES_DATABASE
+
+  return {
+    ...record,
+    sections: Array.isArray(record.sections) ? record.sections : []
+  }
 }

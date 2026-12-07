@@ -1,13 +1,13 @@
 // ~~/server/api/journal/[slug].get.ts
 import { defineEventHandler, getRouterParam, createError } from 'h3'
 import {
-  getJournalDatabase,
+  fetchJournalIndexFromWp,
+  fetchJournalRecordFromWp,
   type JournalMeta,
   type JournalSinglePayload
 } from '~~/server/utils/journalData'
 
-export default defineEventHandler((event): JournalSinglePayload => {
-  const db = getJournalDatabase()
+export default defineEventHandler(async (event): Promise<JournalSinglePayload> => {
   const rawSlug = getRouterParam(event, 'slug')
   const slug = rawSlug?.toLowerCase().trim()
 
@@ -18,11 +18,10 @@ export default defineEventHandler((event): JournalSinglePayload => {
     })
   }
 
-  const found = db.find(
-    (item) =>
-      item.meta.slug.toLowerCase() === slug ||
-      item.meta.id.toLowerCase() === slug
-  )
+  const [found, indexList] = await Promise.all([
+    fetchJournalRecordFromWp(slug),
+    fetchJournalIndexFromWp()
+  ])
 
   if (!found) {
     throw createError({
@@ -31,34 +30,50 @@ export default defineEventHandler((event): JournalSinglePayload => {
     })
   }
 
-  // 1. Same subcategory -> 2. Same top-level category -> 3. Remaining entries
-  const sameSubcategory = db
-    .filter(
-      (item) =>
-        item.meta.slug !== found.meta.slug &&
-        item.meta.subcategory === found.meta.subcategory
-    )
-    .map((item) => item.meta)
+  const selfSlug = found.meta.slug
+  const usedSlugs = new Set<string>([selfSlug])
+  const manualRelated: JournalMeta[] = []
 
-  const sameCategory = db
-    .filter(
-      (item) =>
-        item.meta.slug !== found.meta.slug &&
-        item.meta.category === found.meta.category &&
-        !sameSubcategory.some((s) => s.slug === item.meta.slug)
-    )
-    .map((item) => item.meta)
+  // 1. Honor optional manual related slugs in exact order (skipping self, duplicates, or deleted stories)
+  if (Array.isArray(found.meta.relatedSlugs) && found.meta.relatedSlugs.length > 0) {
+    for (const rawTarget of found.meta.relatedSlugs) {
+      if (manualRelated.length >= 3) break
+      const cleanTarget = String(rawTarget || '').trim().toLowerCase()
+      if (!cleanTarget || usedSlugs.has(cleanTarget)) continue
 
-  const otherEntries = db
-    .filter(
-      (item) =>
-        item.meta.slug !== found.meta.slug &&
-        !sameSubcategory.some((s) => s.slug === item.meta.slug) &&
-        !sameCategory.some((c) => c.slug === item.meta.slug)
-    )
-    .map((item) => item.meta)
+      const matched = indexList.find((item) => item.slug === cleanTarget)
+      if (matched) {
+        manualRelated.push(matched)
+        usedSlugs.add(matched.slug)
+      }
+    }
+  }
 
-  const related: JournalMeta[] = [...sameSubcategory, ...sameCategory, ...otherEntries].slice(0, 3)
+  // 2. Smart automatic matcher (handles 100% auto mode + backfills any unfilled manual slots up to 3)
+  const sameSubcategory = indexList.filter(
+    (meta) => !usedSlugs.has(meta.slug) && meta.subcategory === found.meta.subcategory
+  )
+
+  const sameCategory = indexList.filter(
+    (meta) =>
+      !usedSlugs.has(meta.slug) &&
+      meta.category === found.meta.category &&
+      !sameSubcategory.some((s) => s.slug === meta.slug)
+  )
+
+  const otherEntries = indexList.filter(
+    (meta) =>
+      !usedSlugs.has(meta.slug) &&
+      !sameSubcategory.some((s) => s.slug === meta.slug) &&
+      !sameCategory.some((c) => c.slug === meta.slug)
+  )
+
+  const related: JournalMeta[] = [
+    ...manualRelated,
+    ...sameSubcategory,
+    ...sameCategory,
+    ...otherEntries
+  ].slice(0, 3)
 
   return {
     record: found,

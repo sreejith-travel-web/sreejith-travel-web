@@ -1,17 +1,16 @@
 // ~~/server/utils/journalData.ts
-import fs from 'node:fs'
-import path from 'node:path'
+import { fetchWpJsonFeed } from './wpPublicCms'
 
 export type JournalCategoryType = 'insights' | 'stories'
 
+export type JournalHomePlacement = 'none' | 'featured' | 'listing'
+
 export type JournalSubcategoryId =
-  // Insights Subcategories (5)
   | 'field-notes'
   | 'living-heritage'
   | 'responsible-travel'
   | 'research-perspectives'
   | 'ideas-collaborations'
-  // Stories Subcategories (5)
   | 'people-communities'
   | 'journey-stories'
   | 'travel-experiences'
@@ -36,9 +35,6 @@ export interface JournalSubcategoryConfig {
 }
 
 export const JOURNAL_SUBCATEGORIES: JournalSubcategoryConfig[] = [
-  // ==========================================
-  // INSIGHTS (5 Subcategories)
-  // ==========================================
   {
     id: 'field-notes',
     category: 'insights',
@@ -79,10 +75,6 @@ export const JOURNAL_SUBCATEGORIES: JournalSubcategoryConfig[] = [
     defaultContentTypeLabel: 'PERSPECTIVE',
     legacyCategory: 'bespoke'
   },
-
-  // ==========================================
-  // STORIES (5 Subcategories)
-  // ==========================================
   {
     id: 'people-communities',
     category: 'stories',
@@ -136,6 +128,8 @@ export interface JournalMeta {
   contentTypeLabel: string
   categoryLabel: string
   featured: boolean
+  homePlacement?: JournalHomePlacement
+  relatedSlugs?: string[]
   title: string
   excerpt: string
   headerQuote: string
@@ -146,7 +140,10 @@ export interface JournalMeta {
   categories: JournalLegacyCategoryId[]
   topics: string[]
   image: string
+  imageWidth?: number
+  imageHeight?: number
   alt: string
+  wpPageId?: number
 }
 
 export interface JournalParagraphEntry {
@@ -236,6 +233,8 @@ export interface JournalContentBlock {
   quoteRole?: string
   image?: string
   imageAlt?: string
+  imageWidth?: number
+  imageHeight?: number
   imagePosition?: 'left' | 'right'
   items?: string[]
   stats?: Array<{ value: string; label: string; description?: string } | JournalListEntry>
@@ -274,18 +273,10 @@ export interface JournalContentBlock {
 
 export type JournalBlock = JournalContentBlock
 
-export interface JournalFullRecord {
-  meta: JournalMeta
-  blocks: JournalContentBlock[]
-}
-
-export interface JournalSinglePayload {
-  record: JournalFullRecord
-  related: JournalMeta[]
-}
-
 export interface JournalListicleCover {
   image: string
+  imageWidth?: number
+  imageHeight?: number
   alt?: string
   eyebrow?: string
   title?: string
@@ -294,6 +285,8 @@ export interface JournalListicleCover {
 export interface JournalListicleSlide {
   id?: string
   image: string
+  imageWidth?: number
+  imageHeight?: number
   alt?: string
   eyebrow?: string
   title: string
@@ -314,48 +307,43 @@ export interface JournalFullRecord {
   listicle?: JournalListicleConfig
 }
 
-function loadJournalsFromDisk(): JournalFullRecord[] {
-  const dataDir = path.resolve(process.cwd(), 'server/data/journal')
-
-  if (!fs.existsSync(dataDir)) {
-    return []
-  }
-
-  try {
-    const files = fs
-      .readdirSync(dataDir)
-      .filter((file) => file.endsWith('.json') && !file.startsWith('_'))
-
-    const diskRecords: JournalFullRecord[] = []
-
-    for (const file of files) {
-      const fullPath = path.join(dataDir, file)
-      const raw = fs.readFileSync(fullPath, 'utf-8')
-      const parsed = JSON.parse(raw) as Partial<JournalFullRecord>
-      if (parsed?.meta?.slug) {
-        diskRecords.push({
-          ...(parsed as JournalFullRecord),
-          blocks: Array.isArray(parsed.blocks) ? parsed.blocks : []
-        })
-      }
-    }
-
-    return diskRecords.sort(
-      (a, b) =>
-        new Date(b.meta.publishDate).getTime() - new Date(a.meta.publishDate).getTime()
-    )
-  } catch (err) {
-    console.error('[journalData] Failed reading server/data/journal:', err)
-    return []
-  }
+export interface JournalSinglePayload {
+  record: JournalFullRecord
+  related: JournalMeta[]
 }
 
-export const JOURNAL_DATABASE: JournalFullRecord[] = loadJournalsFromDisk()
+export const getWpJournalPostSlug = (slug: string): string =>
+  `journal-post-${slug.trim().toLowerCase()}`
 
-/** Always reads fresh JSON in dev mode so edits appear immediately */
-export function getJournalDatabase(): JournalFullRecord[] {
-  if (import.meta.dev) {
-    return loadJournalsFromDisk()
+export async function fetchJournalIndexFromWp(): Promise<JournalMeta[]> {
+  const items = await fetchWpJsonFeed<JournalMeta[]>('journal-index', [])
+  if (!Array.isArray(items)) return []
+
+  return [...items]
+    .filter((entry) => Boolean(entry?.slug && entry?.title))
+    .sort(
+      (a, b) =>
+        new Date(b.publishDate || 0).getTime() - new Date(a.publishDate || 0).getTime()
+    )
+}
+
+export async function fetchJournalRecordFromWp(
+  slug: string
+): Promise<JournalFullRecord | null> {
+  const cleanSlug = slug.trim().toLowerCase()
+  if (!cleanSlug) return null
+
+  const record = await fetchWpJsonFeed<JournalFullRecord | null>(
+    getWpJournalPostSlug(cleanSlug),
+    null
+  )
+
+  if (!record || typeof record !== 'object' || !record.meta?.slug) {
+    return null
   }
-  return JOURNAL_DATABASE
+
+  return {
+    ...record,
+    blocks: Array.isArray(record.blocks) ? record.blocks : []
+  }
 }

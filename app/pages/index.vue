@@ -1,8 +1,9 @@
 <!-- ~/app/pages/index.vue -->
-
 <script setup lang="ts">
+import { computed } from 'vue'
 import HomeHero from '~/components/HomeHero.vue'
 import HomeAbout from '~/components/HomeAbout.vue'
+import type { HomeTestimonialsConfig, TestimonialItem } from '~/components/HomeTestimonials.vue'
 
 // Preload the responsive LCP poster image at 0ms so it doesn't wait for CSS parsing
 useHead({
@@ -26,16 +27,25 @@ useHead({
   ]
 })
 
-// 1. Fetch all featuredHome: true Signature & Collaborated itineraries (Server-filtered, zero bundle bloat)
-const { data: homeItineraries } = await useAsyncData(
-  'home-featured-itineraries',
-  () => $fetch('/api/itineraries/home'),
-  {
-    default: () => ({ signature: [], collaborated: [] })
-  }
-)
+// Parallel SSR Fetch: Featured Itineraries + Live WordPress Testimonials (Zero Waterfall)
+const [{ data: homeItineraries }, { data: liveTestimonials }] = await Promise.all([
+  useAsyncData(
+    'home-featured-itineraries',
+    () => $fetch('/api/itineraries/home'),
+    {
+      default: () => ({ signature: [], collaborated: [] })
+    }
+  ),
+  useAsyncData(
+    'home-live-testimonials',
+    () => $fetch<TestimonialItem[]>('/api/cms/testimonials'),
+    {
+      default: () => []
+    }
+  )
+])
 
-const pageData = {
+const staticSections = {
   hero: {
     mode: 'slideshow' as const,
     autoplay: true,
@@ -43,7 +53,8 @@ const pageData = {
     subtitleText: 'Regenerative Travel Experiences',
     headingLine1: 'Cultural Immersive Travel in India',
     headingLine2Cursive: 'Inspired by People, Places & Stories',
-    description: 'Designing luxury bespoke journeys bringing together meaningful encounters, rare access, and authentic stories that conventional tourism simply cannot offer.',
+    description:
+      'Designing luxury bespoke journeys bringing together meaningful encounters, rare access, and authentic stories that conventional tourism simply cannot offer.',
     awardImage: '/images/home/award.webp',
     slides: [
       {
@@ -79,7 +90,8 @@ const pageData = {
       'Sustainable Travel Expert',
       'Art & Cultural Curator'
     ],
-    paragraph: 'I design bespoke journeys across India, shaped by the people, places, and living cultures that make each destination distinctive. Drawing on years of exploration and trusted local connections, I bring travellers closer to stories and experiences they might otherwise miss.',
+    paragraph:
+      'I design bespoke journeys across India, shaped by the people, places, and living cultures that make each destination distinctive. Drawing on years of exploration and trusted local connections, I bring travellers closer to stories and experiences they might otherwise miss.',
     portraitImageDesktop: '/images/home/about-sreejith-pc.webp',
     portraitImageMobile: '/images/home/about-sreejith-mob.webp',
     portraitAlt: 'Sreejith - Travel Experiences Designer & Cultural Collage',
@@ -108,46 +120,6 @@ const pageData = {
     bottomQuote: 'Places tell you where you are. Stories tell you how it was. People tell you why it matters.',
     ctaLabel: 'Explore My Story',
     ctaTo: '/about'
-  },
-  
-  signature: {
-    eyebrow: 'SIGNATURE EXPERIENCES',
-    titleLine1: 'HANDCRAFTED. IMMERSIVE.',
-    titleLine2Cursive: 'Unforgettable.',
-    subtitle: 'BESPOKE LUXURY TRAVEL EXPERIENCES IN SOUTH INDIA',
-    description:
-      'Thoughtfully crafted – influenced by its people, culture, landscapes, and stories. Each experience listed here is an idea and a source of inspiration designed to be personalised, refined, and tailored around you.',
-    bottomQuote:
-      'Whether you choose one as it is or use it as a starting point, every journey can be reimagined to match your interests, pace, and travel style.',
-    ctaLabel: 'EXPLORE EXPERIENCES',
-    ctaTo: '/itineraries/signature',
-    slider: {
-      initialIndex: 0,
-      autoplay: false,
-      autoplayIntervalMs: 5500,
-      infinite: true,
-      slides: homeItineraries.value?.signature || []
-    }
-  },
-
-  collaborated: {
-    eyebrow: 'COLLABORATED ITINERARIES',
-    titleLine1: 'CURATED. AUTHENTIC.',
-    titleLine2Cursive: 'Exceptional.',
-    subtitle: 'EXCLUSIVE PARTNERSHIP JOURNEYS ACROSS INDIA',
-    description:
-      'Designed in harmony with local experts, master artisans, and renowned historians. These exclusive journeys grant you unprecedented access to protected heritage sites, private estates, and intimate cultural dialogues.',
-    bottomQuote:
-      'Experience India through the eyes of its most passionate custodians, with journeys forged through decades of deep-rooted local relationships.',
-    ctaLabel: 'DISCOVER COLLABORATIONS',
-    ctaTo: '/itineraries/collaborated',
-    slider: {
-      initialIndex: 0,
-      autoplay: true,
-      autoplayIntervalMs: 3500,
-      infinite: true,
-      slides: homeItineraries.value?.collaborated || []
-    }
   },
 
   categories: {
@@ -216,32 +188,38 @@ const pageData = {
     titleLine2Cursive: 'Thoughtfully Designed.',
     image: '/images/home/journey-mob.webp',
     alt: 'South Indian Tourism',
-    description: 'Every meaningful journey deserves a thoughtful design. Through our proven Journey Design Framework, we transform your ideas, interests, and travel style into a bespoke experience that is uniquely yours.',
+    description:
+      'Every meaningful journey deserves a thoughtful design. Through our proven Journey Design Framework, we transform your ideas, interests, and travel style into a bespoke experience that is uniquely yours.',
     steps: [
       {
         title: 'Dream',
         subtitle: 'BEGIN WITH YOUR TRAVEL VISION.',
-        description: 'Share your interests, travel style, and the experiences you dream of, so we can begin shaping a journey that feels uniquely yours.'
+        description:
+          'Share your interests, travel style, and the experiences you dream of, so we can begin shaping a journey that feels uniquely yours.'
       },
       {
         title: 'Define',
         subtitle: 'DISCOVER THE RIGHT POSSIBILITIES.',
-        description: 'Explore destinations, stays, seasons, and cultural experiences with us to discover the possibilities that best reflect your vision.'
+        description:
+          'Explore destinations, stays, seasons, and cultural experiences with us to discover the possibilities that best reflect your vision.'
       },
       {
         title: 'Design',
         subtitle: 'CRAFTING EVERY DETAIL OF YOUR JOURNEY.',
-        description: 'We weave thoughtful stays, seamless logistics, hidden experiences, and local connections into a journey designed around your interests.'
+        description:
+          'We weave thoughtful stays, seamless logistics, hidden experiences, and local connections into a journey designed around your interests.'
       },
       {
         title: 'Deliver',
         subtitle: 'TRAVEL WITH CONFIDENCE.',
-        description: 'Travel with confidence as we coordinate every detail and provide support throughout, giving you the freedom to enjoy each moment.'
+        description:
+          'Travel with confidence as we coordinate every detail and provide support throughout, giving you the freedom to enjoy each moment.'
       },
       {
         title: 'Difference',
         subtitle: 'TRAVEL THAT LEAVES A POSITIVE IMPACT.',
-        description: 'Support local communities, celebrate living heritage, and embrace regenerative travel that enriches you and the places you visit.'
+        description:
+          'Support local communities, celebrate living heritage, and embrace regenerative travel that enriches you and the places you visit.'
       }
     ],
     bottomQuote: 'Let’s design a journey that’s uniquely yours.',
@@ -377,90 +355,12 @@ const pageData = {
     }
   },
 
-  testimonials: {
-    eyebrow: 'TESTIMONIALS',
-    titleLine1: 'Moments Captured',
-    titleLine2Cursive: 'Along The Way.',
-    description:
-      'Glimpses of memorable moments, breathtaking landscapes, and meaningful connections. See the world through the eyes of those who travel with us.',
-    items: [
-      {
-        id: 1,
-        category: 'Living Traditions',
-        categoryColor: '#8C3F2B',
-        name: 'Ananya Menon',
-        designation: 'Architect, Bengaluru, India',
-        quote:
-          "Every temple, village, and conversation felt deeply personal. It wasn't sightseeing—it was understanding a place through its people, stories, and traditions. The journey stayed with me long after I returned home.",
-        avatar: '/images/testimonials/avatar.webp',
-        image: '/images/journal/journal1.webp',
-        alt: 'Master artisans and living temple traditions across South India',
-        ctaLabel: 'Read Story',
-        ctaUrl: '/journal'
-      },
-      {
-        id: 2,
-        category: 'Wilderness & Trails',
-        categoryColor: '#254B33',
-        name: 'Daniel Brooks',
-        designation: 'Photographer, Melbourne, Australia',
-        quote:
-          'From misty mountains to hidden trails, every day felt like an adventure crafted just for me. The landscapes were breathtaking, but the quiet moments in nature became my favorite memories.',
-        avatar: '/images/testimonials/avatar.webp',
-        image: '/images/home/forest-portrait.webp',
-        alt: 'Misty shola forest trails in the Western Ghats',
-        ctaLabel: 'Watch Video',
-        ctaUrl: '/journal'
-      },
-      {
-        id: 3,
-        category: 'Restorative Journeys',
-        categoryColor: '#2C4C63',
-        name: 'Priya Raman',
-        designation: 'Yoga Instructor, Chennai, India',
-        quote:
-          'The retreat offered more than relaxation. It brought stillness, meaningful conversations, and a renewed sense of balance. I returned home feeling lighter, calmer, and deeply inspired.',
-        avatar: '/images/testimonials/avatar.webp',
-        image: '/images/home/journey-pc.webp',
-        alt: 'Quiet heritage sanctuaries and restorative coastal mornings',
-        ctaLabel: 'Read Post',
-        ctaUrl: '/journal'
-      },
-      {
-        id: 4,
-        category: 'Flavors & Feasts',
-        categoryColor: '#8A5224',
-        name: 'Lucas Meyer',
-        designation: 'Chef, Munich, Germany',
-        quote:
-          "Every meal told a story. Cooking alongside local families, discovering regional flavors, and sharing traditions around the table made this one of the most authentic journeys I've ever experienced.",
-        avatar: '/images/testimonials/avatar.webp',
-        image: '/images/impact/impact6.webp',
-        alt: 'Heirloom regional recipes shared with local host families',
-        ctaLabel: 'Explore',
-        ctaUrl: '/journal'
-      }
-    ],
-    bottomQuote:
-      'Travel is not merely a destination, but a new way of seeing things.',
-    bottomCta: {
-      label: 'READ TRAVELER STORIES',
-      to: '/journal/stories'
-    }
-  },
-
   journal: {
     eyebrow: 'FROM THE JOURNAL',
     titleLine1: 'STORIES THAT TRAVEL',
     titleLine2Cursive: 'Beyond the journey',
     description:
       'Observations, perspectives, and field notes from years of research and on-the-ground experience. Exploring People, Culture, Heritage, Travel Trends, and Sustainability shaping meaningful journeys.',
-    featuredSlug: 'discovering-the-living-culture-of-tamil-nadu',
-    listingSlugs: [
-      'when-the-forest-sets-the-pace',
-      'the-hands-that-keep-a-thousand-stories-alive',
-      'ten-ways-travel-can-make-your-life-richer'
-    ],
     bottomQuote: 'Every journey leaves a story worth carrying forward.',
     bottomCta: {
       label: 'EXPLORE THE JOURNAL',
@@ -524,6 +424,60 @@ const pageData = {
   }
 }
 
+const signatureData = computed(() => ({
+  eyebrow: 'SIGNATURE EXPERIENCES',
+  titleLine1: 'HANDCRAFTED. IMMERSIVE.',
+  titleLine2Cursive: 'Unforgettable.',
+  subtitle: 'BESPOKE LUXURY TRAVEL EXPERIENCES IN SOUTH INDIA',
+  description:
+    'Thoughtfully crafted – influenced by its people, culture, landscapes, and stories. Each experience listed here is an idea and a source of inspiration designed to be personalised, refined, and tailored around you.',
+  bottomQuote:
+    'Whether you choose one as it is or use it as a starting point, every journey can be reimagined to match your interests, pace, and travel style.',
+  ctaLabel: 'EXPLORE EXPERIENCES',
+  ctaTo: '/itineraries/signature',
+  slider: {
+    initialIndex: 0,
+    autoplay: false,
+    autoplayIntervalMs: 5500,
+    infinite: true,
+    slides: homeItineraries.value?.signature || []
+  }
+}))
+
+const collaboratedData = computed(() => ({
+  eyebrow: 'COLLABORATED ITINERARIES',
+  titleLine1: 'CURATED. AUTHENTIC.',
+  titleLine2Cursive: 'Exceptional.',
+  subtitle: 'EXCLUSIVE PARTNERSHIP JOURNEYS ACROSS INDIA',
+  description:
+    'Designed in harmony with local experts, master artisans, and renowned historians. These exclusive journeys grant you unprecedented access to protected heritage sites, private estates, and intimate cultural dialogues.',
+  bottomQuote:
+    'Experience India through the eyes of its most passionate custodians, with journeys forged through decades of deep-rooted local relationships.',
+  ctaLabel: 'DISCOVER COLLABORATIONS',
+  ctaTo: '/itineraries/collaborated',
+  slider: {
+    initialIndex: 0,
+    autoplay: true,
+    autoplayIntervalMs: 3500,
+    infinite: true,
+    slides: homeItineraries.value?.collaborated || []
+  }
+}))
+
+const testimonialsData = computed<HomeTestimonialsConfig>(() => ({
+  eyebrow: 'TESTIMONIALS',
+  titleLine1: 'Moments Captured',
+  titleLine2Cursive: 'Along The Way.',
+  description:
+    'Glimpses of memorable moments, breathtaking landscapes, and meaningful connections. See the world through the eyes of those who travel with us.',
+  items: liveTestimonials.value || [],
+  bottomQuote: 'Travel is not merely a destination, but a new way of seeing things.',
+  bottomCta: {
+    label: 'READ TRAVELER STORIES',
+    to: '/journal/stories'
+  }
+}))
+
 const route = useRoute()
 
 useTravelSeo(() => ({
@@ -536,43 +490,41 @@ useTravelSeo(() => ({
   ogImageAlt: 'Sree Jith Travel — Bespoke Luxury Journeys Across Kerala and South India',
   pageType: 'home'
 }))
-
 </script>
 
 <template>
   <div class="2xs:overflow-x-hidden">
     <!-- Hero Section -->
-    <HomeHero :data="pageData.hero" />
+    <HomeHero :data="staticSections.hero" />
 
     <!-- About Section -->
-    <HomeAbout :data="pageData.about" class="bg-surface-light"/>
+    <HomeAbout :data="staticSections.about" class="bg-surface-light" />
 
     <!-- Signature Experiences -->
-    <LazyHomeSignatureItineraries hydrate-on-visible :data="pageData.signature" class="bg-bg-light" />
+    <LazyHomeSignatureItineraries hydrate-on-visible :data="signatureData" class="bg-bg-light" />
 
     <!-- Collaborated Itineraries -->
-    <LazyHomeCollaboratedItineraries hydrate-on-visible :data="pageData.collaborated" class="bg-surface-light" />
+    <LazyHomeCollaboratedItineraries hydrate-on-visible :data="collaboratedData" class="bg-surface-light" />
 
     <!-- Categorized Itineraries -->
-    <LazyHomeCategories hydrate-on-visible :data="pageData.categories" class="bg-bg-light" />
+    <LazyHomeCategories hydrate-on-visible :data="staticSections.categories" class="bg-bg-light" />
 
     <!-- How It Works -->
-    <LazyHomeJourneyFramework hydrate-on-visible :data="pageData.journeyFramework" />
-    
-    <!-- Ways To Work Together -->
-    <LazyHomeWaysToWork hydrate-on-visible :data="pageData.waysToWork" class="bg-surface-light" />
+    <LazyHomeJourneyFramework hydrate-on-visible :data="staticSections.journeyFramework" />
 
     <!-- Ways To Work Together -->
-    <LazyHomeImpact hydrate-on-visible :data="pageData.impact" class="bg-bg-light" />
+    <LazyHomeWaysToWork hydrate-on-visible :data="staticSections.waysToWork" class="bg-surface-light" />
 
-    <!-- Testimonials -->
-    <LazyHomeTestimonials hydrate-on-visible :data="pageData.testimonials" class="bg-surface-light" />
-    
+    <!-- Making a Difference -->
+    <LazyHomeImpact hydrate-on-visible :data="staticSections.impact" class="bg-bg-light" />
+
+    <!-- Live WordPress Testimonials -->
+    <LazyHomeTestimonials hydrate-on-visible :data="testimonialsData" class="bg-surface-light" />
+
     <!-- Journal -->
-    <LazyHomeJournal hydrate-on-visible :data="pageData.journal" class="bg-bg-light" />
+    <LazyHomeJournal hydrate-on-visible :data="staticSections.journal" class="bg-bg-light" />
 
     <!-- Network -->
-    <LazyHomeNetworkWeave hydrate-on-visible :data="pageData.networkWeave" />
-
+    <LazyHomeNetworkWeave hydrate-on-visible :data="staticSections.networkWeave" />
   </div>
 </template>

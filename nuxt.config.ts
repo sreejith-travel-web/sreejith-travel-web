@@ -1,31 +1,5 @@
 // nuxt.config.ts
-import fs from 'node:fs'
-import path from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
-
-const itinerariesDir = path.resolve(process.cwd(), 'server/data/itineraries')
-const itinerarySitemapUrls = fs.existsSync(itinerariesDir)
-  ? fs
-      .readdirSync(itinerariesDir)
-      .filter((file) => file.endsWith('.json'))
-      .map((file) => ({
-        loc: `/itineraries/${file.replace(/\.json$/, '')}`,
-        changefreq: 'monthly' as const,
-        priority: 0.8 as const
-      }))
-  : []
-
-const journalDir = path.resolve(process.cwd(), 'server/data/journal')
-const journalSitemapUrls = fs.existsSync(journalDir)
-  ? fs
-      .readdirSync(journalDir)
-      .filter((file) => file.endsWith('.json') && !file.startsWith('_') && file !== 'index.json')
-      .map((file) => ({
-        loc: `/journal/${file.replace(/\.json$/, '')}`,
-        changefreq: 'monthly' as const,
-        priority: 0.7 as const
-      }))
-  : []
 
 export default defineNuxtConfig({
   // Force App directory mode
@@ -74,7 +48,7 @@ export default defineNuxtConfig({
     families: [
       // 1. Primary body typography (Critical)
       {
-        name: 'Lato',
+        name: 'Inter',
         provider: 'google',
         styles: ['normal'],
         weights: [400, 500, 600],
@@ -270,9 +244,9 @@ export default defineNuxtConfig({
     },
   },
 
-  // 6. Sitemap Configuration (All 11 Core Routes + Dynamic Slugs Ready)
+  // 6. Sitemap Configuration (Dynamic WordPress CMS Source + Core Routes)
   sitemap: {
-    zeroRuntime: true,
+    sources: ['/api/cms/sitemap-urls'],
     urls: [
       { loc: '/', changefreq: 'weekly', priority: 1.0 },
       { loc: '/about', changefreq: 'monthly', priority: 0.8 },
@@ -285,8 +259,6 @@ export default defineNuxtConfig({
       { loc: '/faq', changefreq: 'monthly', priority: 0.7 },
       { loc: '/privacy', changefreq: 'yearly', priority: 0.3 },
       { loc: '/terms', changefreq: 'yearly', priority: 0.3 },
-      ...itinerarySitemapUrls,
-      ...journalSitemapUrls,
     ]
   },
 
@@ -299,19 +271,24 @@ export default defineNuxtConfig({
     sitemap: ['https://sreejith.travel/sitemap.xml'],
   },
 
-  // 8. Static Prerendering Route Rules
+  // A. Add runtimeConfig (or merge wpSiteDomain into your existing runtimeConfig)
+  runtimeConfig: {
+    wpSiteDomain: process.env.WP_SITE_DOMAIN || 'sreejithtravelweb.wordpress.com',
+  },
+
+  // 8. Hybrid ISR + Static Prerendering Route Rules
   routeRules: {
     '/robots.txt': { prerender: true },
-    '/sitemap.xml': { prerender: true },
-    '/': { prerender: true },
+    '/sitemap.xml': { isr: 300, prerender: false },
+    '/': { isr: 15, prerender: false },
     '/about': { prerender: true },
-    '/itineraries': { prerender: true },
-    '/itineraries/**': { prerender: true },
-    '/network': { prerender: true },
+    '/itineraries': { isr: 30, prerender: false },
+    '/itineraries/**': { isr: 30, prerender: false },
+    '/network': { isr: 15, prerender: false },
     '/impact': { prerender: true },
     '/impact/**': { prerender: true },
-    '/journal': { prerender: true },
-    '/journal/**': { prerender: true },
+    '/journal': { isr: 30, prerender: false },
+    '/journal/**': { isr: 30, prerender: false },
     '/planyourjourney': { prerender: true },
     '/planyourjourney/**': { prerender: true },
     '/contact': { prerender: true },
@@ -327,15 +304,9 @@ export default defineNuxtConfig({
       crawlLinks: true,
       routes: [
         '/robots.txt',
-        '/sitemap.xml',
-        '/',
-        '/itineraries',
-        '/journal',
         '/planyourjourney',
         '/planyourjourney/traveller',
         '/planyourjourney/partner',
-        ...itinerarySitemapUrls.map((u) => u.loc),
-        ...journalSitemapUrls.map((u) => u.loc),
       ],
     },
   },
